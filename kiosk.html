@@ -70,6 +70,27 @@ function screenId() {
 }
 const SCREEN = screenId();
 
+/* 2026-12-20: the kiosk screen itself must be at the branch. Chrome asks Windows where this computer is
+   (worked out from the Wi-Fi networks around it), and the location goes with every code request.
+   The server gives no code to a screen that is far from its branch pin. */
+let fix = null, geoErr = '';
+function watchGeo() {
+  if (!navigator.geolocation) { geoErr = 'unavailable'; return; }
+  try {
+    navigator.geolocation.watchPosition(
+      p => { fix = p.coords; geoErr = ''; },
+      e => { if (e.code === 1) { fix = null; geoErr = 'denied'; } else if (!fix) geoErr = 'unavailable'; },
+      { enableHighAccuracy: true, maximumAge: 60000, timeout: 30000 });
+  } catch (e) { geoErr = 'unavailable'; }
+}
+async function waitFix(ms) {
+  const end = Date.now() + ms;
+  while (!fix && !geoErr && Date.now() < end) await new Promise(r => setTimeout(r, 300));
+}
+function geoParams() {
+  return fix ? { la: fix.latitude.toFixed(6), lo: fix.longitude.toFixed(6), ac: Math.round(fix.accuracy) } : {};
+}
+
 async function api(params) {
   params._ = Date.now();                                   // never use a cached answer
   const res = await fetch(API_URL + '?' + new URLSearchParams(params).toString());
@@ -103,9 +124,10 @@ async function load() {
     msg.textContent = 'Setup incomplete: config.js has no web app address.';
     return;
   }
+  await waitFix(15000);                     // first opening: give Windows a few seconds to find the location
   let r;
   try {
-    r = await api({ api: 'kiosk', k: KEY, s: SCREEN });
+    r = await api(Object.assign({ api: 'kiosk', k: KEY, s: SCREEN }, geoParams()));
   } catch (e) {
     msg.textContent = 'No connection to the attendance server. Retrying in 5 seconds.';
     qrEl.innerHTML = '';
@@ -138,6 +160,24 @@ async function load() {
     setTimeout(load, r.recheckMs);
     return;
   }
+  if (r.kioskLocation) {                    // 2026-12-20: this screen is not at the branch, or has no location
+    let text;
+    if (r.kioskLocation === 'AWAY') {
+      text = 'This screen is not at the branch, so no code is shown.<br>هذا الجهاز ليس في الفرع، لذلك لا يظهر الكود';
+      msg.textContent = r.distance ? 'Distance from the branch: ' + r.distance + ' m' : '';
+    } else if (geoErr === 'denied') {
+      text = 'Location is blocked for this page. Click the location icon in the address bar, choose Allow, then reload.<br>' +
+             'الموقع ممنوع لهذه الصفحة. اضغط على علامة الموقع في شريط العنوان واختر «سماح»، ثم أعد تحميل الصفحة';
+    } else {
+      text = 'Waiting for this computer\'s location. Turn on Location in Windows settings.<br>' +
+             'في انتظار موقع الجهاز. شغّل خدمة الموقع من إعدادات ويندوز';
+    }
+    qrEl.innerHTML = '<div class="closed">' + text + '</div>';
+    fill.style.width = '0%';
+    setTimeout(load, 30000);
+    return;
+  }
+  msg.textContent = '';
   drawQR(r.url);
   runBeam(r.msLeft, r.windowSec || 20);
   setTimeout(load, r.msLeft + 300);
@@ -151,6 +191,7 @@ function clock() {
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 clock();
 setInterval(clock, 1000);
+watchGeo();
 load();
 </script>
 </body>
