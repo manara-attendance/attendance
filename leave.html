@@ -49,6 +49,14 @@
   .nt-text { padding:0 16px 8px; overflow-y:auto; white-space:pre-wrap; direction:rtl; text-align:right; line-height:1.7; font-size:16px; }
   .nt-err { color:var(--bad); padding:0 16px; min-height:1.2em; direction:rtl; text-align:right; font-size:14px; }
   .nt-box button { width:auto; margin:8px 16px 16px; }
+  /* greeting card: a notice whose text starts with the party emoji (2026-12-22) */
+  .nt-card { background:var(--night); text-align:center; overflow-y:auto; }
+  .nt-card svg { display:block; width:100%; flex:none; }
+  .nt-card .gc-h { color:#FAEEDA; font-size:26px; font-weight:700; margin:4px 20px 10px; direction:rtl; }
+  .nt-card .gc-b { color:#E6F1FB; font-size:16px; line-height:1.9; margin:0 22px 14px; white-space:pre-wrap; direction:rtl; }
+  .nt-card .gc-s { color:#FAC775; font-size:15px; font-weight:600; margin:0 20px 6px; direction:rtl; }
+  .nt-card .nt-err { color:#FFC9C4; text-align:center; }
+  .nt-card button { background:#FAC775; color:#412402; flex:none; }
 </style>
 </head>
 <body>
@@ -142,17 +150,36 @@ function render(d) {
   });
 }
 
+/* Greeting card (2026-12-22): only for a notice whose text starts with the party emoji.
+   Paragraphs: heading / a line holding the year / message / signature. Any other text returns '' = normal popup. */
+function greetingCard(text) {
+  const t = String(text || '').trim();
+  if (t.indexOf('\u{1F389}') !== 0) return '';
+  const p = t.replace(/\u{1F389}/gu, '').split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+  if (p.length !== 4) return '';
+  const y = p[1].replace(/[\u0660-\u0669]/g, c => c.charCodeAt(0) - 0x660).match(/20\d\d/);
+  if (!y) return '';
+  return '<svg viewBox="0 0 320 165" aria-hidden="true"><g stroke-width="2.5" stroke-linecap="round" fill="none">' +
+    '<path stroke="#FAC775" d="M70 28V14M70 72V86M48 50H34M92 50H106M54 34L44 24M86 34L96 24M54 66L44 76M86 66L96 76"/>' +
+    '<path stroke="#F0997B" d="M250 36V24M250 74V86M231 55H219M269 55H281M237 42L228 33M263 42L272 33M237 68L228 77M263 68L272 77"/>' +
+    '<path stroke="#9FE1CB" d="M160 22V14M160 46V54M148 34H140M172 34H180"/></g>' +
+    '<g fill="#FAEEDA"><circle cx="120" cy="70" r="2"/><circle cx="200" cy="22" r="2"/><circle cx="24" cy="106" r="2"/><circle cx="298" cy="108" r="2"/><circle cx="205" cy="76" r="2"/><circle cx="18" cy="24" r="2"/></g>' +
+    '<text x="160" y="150" text-anchor="middle" direction="ltr" font-size="64" font-weight="700" fill="#FAC775">' + y[0] + '</text></svg>' +
+    '<div class="gc-h">' + esc(p[0]) + '</div><div class="gc-b">' + esc(p[2]) + '</div><div class="gc-s">' + esc(p[3]) + '</div>';
+}
+
 /* Staff notice (2026-11-14). The server adds r.notice only while this employee has not confirmed it;
    the leave form opens once the employee taps the confirm button. */
 function noticeGate(n, dev, done, then) {
   const back = document.createElement('div');
   back.className = 'nt-back';
-  back.innerHTML = '<div class="nt-box" role="dialog" aria-modal="true">' +
+  const card = greetingCard(n.text);
+  back.innerHTML = '<div class="nt-box' + (card ? ' nt-card' : '') + '" role="dialog" aria-modal="true">' +
     (done ? '<div class="nt-done">' + esc(done) + '</div>' : '') +
-    '<div class="nt-title">رسالة من الإدارة</div>' +
-    '<div class="nt-text">' + esc(n.text) + '</div>' +
+    (card || '<div class="nt-title">رسالة من الإدارة</div>' +
+    '<div class="nt-text">' + esc(n.text) + '</div>') +
     '<div class="nt-err" id="nterr"></div>' +
-    '<button id="ntok">قرأت وفهمت</button></div>';
+    '<button id="ntok">' + (card ? 'شكراً، وأنتم بخير' : 'قرأت وفهمت') + '</button></div>';
   document.body.appendChild(back);
   const btn = document.getElementById('ntok'), err = document.getElementById('nterr');
   btn.addEventListener('click', async () => {
